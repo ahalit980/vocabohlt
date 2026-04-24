@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <!-- PWA Linkleri -->
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#6366f1">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    
+    <title>Akıllı Kelime Kartlarım</title>
+    <!-- Modern Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- MQTT (Bulut) -->
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <style>
+        :root {
+            --primary: #6366f1; --primary-hover: #4f46e5;
+            --bg-color: #f8fafc; --card-bg: #ffffff;
+            --text-main: #0f172a; --text-muted: #64748b;
+            --border: #e2e8f0; --zor: #ef4444; --tekrar: #f59e0b; --ogrenildi: #10b981; 
+            --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+            --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', sans-serif; }
+        body { background-color: var(--bg-color); display: flex; justify-content: center; color: var(--text-main); height: 100vh; height: 100dvh; overflow: hidden; }
+
+        .app-container { width: 100%; max-width: 480px; background: var(--card-bg); height: 100%; display: flex; flex-direction: column; position: relative; }
+
+        header { padding: 20px 20px 15px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: var(--card-bg); z-index: 10; flex-shrink: 0; }
+        header h1 { font-size: 22px; font-weight: 700; color: var(--text-main); }
+        header p { font-size: 14px; color: var(--text-muted); margin-top: 4px; }
+        .cloud-status { font-size: 11px; font-weight: 700; color: var(--text-muted); background: #f1f5f9; padding: 6px 12px; border-radius: 20px; display: none; display: flex; align-items: center; gap: 5px;}
+        .cloud-status.online { background: #ecfdf5; color: var(--ogrenildi); }
+
+        nav { display: flex; justify-content: space-around; padding: 10px 15px; background: var(--card-bg); border-bottom: 1px solid var(--border); gap: 8px; z-index: 10; flex-shrink: 0; }
+        nav button { flex: 1; background: var(--bg-color); border: 1px solid var(--border); color: var(--text-muted); font-size: 12px; font-weight: 600; padding: 10px 0; border-radius: 10px; transition: all 0.2s; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+        nav button.active { background: var(--primary); color: white; border-color: var(--primary); }
+
+        main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 20px; }
+        .tab-content { display: none; animation: fadeIn 0.3s ease; }
+        .tab-content.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+        .input-group { margin-bottom: 16px; position: relative;}
+        .input-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .input-group label { font-size: 13px; font-weight: 600; color: var(--text-muted); margin: 0;}
+        .action-btn { background: #eff6ff; color: var(--primary); border: 1px solid #bfdbfe; border-radius: 8px; padding: 4px 10px; font-size: 11px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px;}
+        input[type="text"], select, textarea { width: 100%; padding: 14px 16px; background-color: var(--bg-color); border: 1px solid var(--border); border-radius: 12px; font-size: 15px; color: var(--text-main); outline: none; }
+        textarea { resize: vertical; min-height: 50px; font-size: 14px; }
+        .btn-main { width: 100%; padding: 16px; background-color: var(--primary); color: white; border: none; border-radius: 12px; font-size: 16px; font-weight: 600; cursor: pointer; margin-top: 10px; margin-bottom: 20px;}
+        .divider { display: flex; align-items: center; text-align: center; color: var(--text-muted); font-size: 13px; font-weight: 500; margin: 24px 0; }
+        .divider::before, .divider::after { content: ''; flex: 1; border-bottom: 1px solid var(--border); }
+        
+        .profile-card { text-align: center; padding: 20px; background: var(--bg-color); border-radius: 20px; border: 1px solid var(--border); margin-bottom: 20px; }
+        .profile-pic { width: 80px; height: 80px; border-radius: 50%; border: 3px solid white; box-shadow: var(--shadow-md); margin-bottom: 12px; }
+        .profile-name { font-size: 20px; font-weight: 700; color: var(--text-main); }
+        .profile-email { font-size: 14px; color: var(--text-muted); margin-bottom: 20px; }
+        .google-btn { width: 100%; padding: 14px; background: white; border: 1px solid var(--border); border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--text-main); display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; box-shadow: var(--shadow-sm); }
+        .profile-action-btn { width: 100%; padding: 14px; background: white; border: 2px solid var(--border); border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--text-main); display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; margin-bottom: 12px; }
+        
+        .btn-notify { border-color: var(--tekrar); color: var(--tekrar); }
+        .btn-notify.active-notify { background: var(--zor) !important; color: white !important; border-color: var(--zor) !important; }
+
+        .sync-info-box { background: #f8fafc; padding: 15px; border-radius: 12px; margin-bottom: 20px; font-size: 13px; color: var(--text-muted); border: 1px solid var(--border); text-align: left; line-height: 1.5; }
+        .sync-info-box strong { color: var(--primary); display: block; margin-bottom: 5px; font-size: 14px;}
+        .sync-force-btns { display: flex; gap: 10px; margin-top: 12px; }
+        .sync-force-btns button { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: white; cursor: pointer; font-weight: 600; color: var(--text-main); }
+
+        .csv-upload-box { border: 2px dashed var(--border); border-radius: 12px; padding: 20px; text-align: center; cursor: pointer; margin-bottom: 20px;}
+        .csv-label input[type="file"] { display: none; }
+        
+        /* Flashcards & Study Elements */
+        .study-container { display: flex; flex-direction: column; height: 100%; }
+        .study-top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; gap: 10px; flex-shrink: 0;}
+        .study-top-bar select { flex: 1; margin: 0; }
+        .btn-back { background: white; border: 1px solid var(--border); color: var(--text-main); padding: 14px 15px; border-radius: 12px; cursor: pointer; font-weight: 600; font-size: 14px; box-shadow: var(--shadow-sm); display: none; }
+        .btn-back.show { display: block; }
+        .action-buttons { display: flex; gap: 10px; display: none; margin-bottom: 15px; flex-shrink: 0; }
+        .action-buttons.show { display: flex; }
+        .action-buttons button { flex: 1; padding: 14px 0; border: none; border-radius: 12px; color: white; font-weight: 600; font-size: 15px; cursor: pointer; box-shadow: var(--shadow-sm);}
+        .btn-zor { background-color: var(--zor); }
+        .btn-tekrar { background-color: var(--tekrar); }
+        .btn-ogrenildi { background-color: var(--ogrenildi); }
+
+        .flashcard { width: 100%; flex: 1; min-height: 250px; background-color: white; border: 1px solid var(--border); border-radius: 20px; display: flex; flex-direction: column; justify-content: center; align-items: center; cursor: pointer; text-align: center; padding: 30px 20px; box-shadow: var(--shadow-md); position: relative; overflow-y: auto; }
+        .word-header { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 8px;}
+        .word-title { font-size: 32px; font-weight: 700; margin: 0;}
+        .btn-speak { background: #eff6ff; color: var(--primary); border: none; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 18px; box-shadow: 0 2px 4px rgba(99, 102, 241, 0.15);}
+        .hint-text { font-size: 13px; color: var(--text-muted); font-weight: 500; margin-top: auto;}
+        .card-details { display: none; width: 100%; margin-top: 24px; }
+        .card-details.show { display: block; animation: fadeIn 0.3s ease; }
+        .card-meaning { font-size: 20px; font-weight: 700; color: var(--primary); margin-bottom: 16px; display: block;}
+        
+        .example-box { background: #eff6ff; padding: 14px; border-radius: 12px; text-align: left; border-left: 4px solid var(--primary); margin-top: 10px; position: relative;}
+        .example-en { font-size: 15px; font-weight: 600; color: var(--text-main); margin-bottom: 6px; display: block; line-height: 1.4; padding-right: 35px;} 
+        .example-tr { font-size: 14px; color: var(--text-muted); display: block; font-style: italic;}
+        .btn-speak-small { position: absolute; top: 12px; right: 12px; background: white; color: var(--primary); border: 1px solid #bfdbfe; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 14px; box-shadow: var(--shadow-sm);}
+
+        .list-filters { display: flex; overflow-x: auto; gap: 8px; padding-bottom: 12px; margin-bottom: 12px; -webkit-overflow-scrolling: touch;}
+        .list-filters::-webkit-scrollbar { display: none; } 
+        .filter-btn { padding: 8px 16px; border-radius: 20px; font-size: 13px; font-weight: 600; border: 1px solid var(--border); background: white; color: var(--text-muted); cursor: pointer; white-space: nowrap;}
+        .filter-btn.active[data-filter="all"] { background: var(--text-main); color: white; border-color: var(--text-main); }
+        .filter-btn.active[data-filter="Zor"] { background: var(--zor); color: white; border-color: var(--zor); }
+        .filter-btn.active[data-filter="Tekrar"] { background: var(--tekrar); color: white; border-color: var(--tekrar); }
+        .filter-btn.active[data-filter="Öğrenildi"] { background: var(--ogrenildi); color: white; border-color: var(--ogrenildi); }
+        .filter-btn.active[data-filter="Yeni"] { background: var(--primary); color: white; border-color: var(--primary); }
+
+        .list-item { display: flex; justify-content: space-between; align-items: center; padding: 14px; background: white; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 10px; }
+        .list-info strong { font-size: 15px; display: block; margin-bottom: 4px;}
+        .list-info span { font-size: 13px; color: var(--text-muted); }
+        .badge { padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; color: white;}
+        .badge-zor { background-color: var(--zor); }
+        .badge-tekrar { background-color: var(--tekrar); }
+        .badge-ogrenildi { background-color: var(--ogrenildi); }
+        .badge-yeni { background-color: var(--primary); }
+        
+        .empty-state { text-align: center; padding: 30px 20px; color: var(--text-muted); font-size: 14px; background: var(--bg-color); border-radius: 16px; border: 1px dashed var(--border);}
+        .loading { display: none; text-align: center; font-size: 12px; color: var(--primary); font-weight: 600; margin-bottom: 10px; }
+        .success-msg { display: none; text-align: center; color: var(--ogrenildi); font-weight: 600; font-size: 14px; margin-top: 15px; background: #ecfdf5; padding: 10px; border-radius: 8px; margin-bottom: 20px;}
+        
+        /* Toggle Switch Checkbox CSS */
+        .switch { position: relative; display: inline-block; width: 40px; height: 22px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #cbd5e1; transition: .4s; border-radius: 34px; }
+        .slider:before { position: absolute; content: ""; height: 16px; width: 16px; left: 3px; bottom: 3px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + .slider { background-color: var(--primary); }
+        input:checked + .slider:before { transform: translateX(18px); }
+        .voice-setting-row { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        <header>
+            <div>
+                <h1 id="header-title">Kelime Ekle</h1>
+                <p id="header-desc">Kendi listeni oluştur.</p>
+            </div>
+            <div id="cloud-status" class="cloud-status">☁️ Bekleniyor</div>
+        </header>
+
+        <nav>
+            <button onclick="switchTab('ekle')" id="nav-ekle" class="active"><span class="icon">➕</span> Ekle</button>
+            <button onclick="switchTab('calis')" id="nav-calis"><span class="icon">🧠</span> Çalış</button>
+            <button onclick="switchTab('liste')" id="nav-liste"><span class="icon">📂</span> Liste</button>
+            <button onclick="switchTab('profil')" id="nav-profil"><span class="icon">👤</span> Profil</button>
+        </nav>
+
+        <main>
+            <!-- 1. EKLE SEKME -->
+            <div id="ekle" class="tab-content active">
+                <div class="input-group">
+                    <div class="input-header">
+                        <label>İngilizce Kelime</label>
+                        <button class="action-btn" id="btn-translate" onclick="fetchTranslation()">✨ Çevir</button>
+                    </div>
+                    <input type="text" id="wordEn" placeholder="Bir kelime yaz...">
+                </div>
+                <div class="input-group">
+                    <label>Türkçe Anlamı</label>
+                    <input type="text" id="wordTr" placeholder="Anlamını yaz veya üstteki butonu kullan">
+                </div>
+                <div id="loadingText" class="loading">Sözlükte aranıyor... ⏳</div>
+                <div class="input-group" style="margin-top: 24px;">
+                    <div class="input-header">
+                        <label>Örnek Cümle (Dilersen Düzenle)</label>
+                        <button class="action-btn" id="btn-example" onclick="fetchExample()">🔄 Başka Cümle Bul</button>
+                    </div>
+                    <textarea id="prevEn" rows="2" placeholder="Cümleyi kendin yazabilir veya butona basabilirsin..."></textarea>
+                </div>
+                <div class="input-group">
+                    <label>Çevirisi (Dilersen Düzenle)</label>
+                    <textarea id="prevTr" rows="2" placeholder="Cümlenin çevirisi..."></textarea>
+                </div>
+                <button class="btn-main" onclick="addWord()">Koleksiyona Ekle</button>
+                <div id="add-status" class="success-msg">Kelime eklendi! 🎉</div>
+
+                <div class="divider">veya</div>
+                <div class="csv-upload-box">
+                    <label style="display: block; cursor: pointer; color: var(--primary); font-weight: 600;">
+                        📁 Toplu Kelime Ekle (CSV)
+                        <input type="file" id="csvFileInput" accept=".csv" onchange="handleCSVUpload(event)">
+                    </label>
+                </div>
+            </div>
+
+            <!-- 2. ÇALIŞ SEKME -->
+            <div id="calis" class="tab-content" style="height: 100%;">
+                <div class="study-container">
+                    <div class="study-top-bar">
+                        <button id="btn-back" class="btn-back" onclick="goBackToPreviousCard()">⏪ Geri</button>
+                        <select id="studyFilter" onchange="startStudy()">
+                            <option value="mix">Öğrenilecekler (Yeni, Zor, Tekrar)</option>
+                            <option value="Zor">Sadece 'Zor' Listesi</option>
+                            <option value="Tekrar">Sadece 'Tekrar' Listesi</option>
+                            <option value="Öğrenildi">Sadece 'Öğrenildi' Listesi</option>
+                            <option value="all">Tüm Kelimelerim</option>
+                        </select>
+                    </div>
+                    <div id="no-cards" class="empty-state" style="display: none;">Çalışacak kelime bulunamadı.</div>
+                    <div class="action-buttons" id="action-buttons">
+                        <button class="btn-zor" onclick="markCard('Zor', event)">Zor</button>
+                        <button class="btn-tekrar" onclick="markCard('Tekrar', event)">Tekrar</button>
+                        <button class="btn-ogrenildi" onclick="markCard('Öğrenildi', event)">Öğrenildi</button>
+                    </div>
+                    <div id="study-area" style="flex: 1; display: flex; flex-direction: column;">
+                        <div class="flashcard" onclick="flipCard(event)">
+                            <div class="word-header">
+                                <div class="word-title" id="card-word">Word</div>
+                                <button class="btn-speak" onclick="speakText('word', event)">🔊</button>
+                            </div>
+                            <div class="card-details" id="card-details">
+                                <span class="card-meaning" id="card-meaning">Anlamı</span>
+                                <div class="example-box" id="example-box-el">
+                                    <button class="btn-speak-small" onclick="speakText('example', event)">🔊</button>
+                                    <span class="example-en" id="card-exampleEn">Örnek cümle...</span>
+                                    <span class="example-tr" id="card-exampleTr">Örnek cümle çevirisi...</span>
+                                </div>
+                            </div>
+                            <div class="hint-text" id="card-hint">Çevirmek için karta dokun</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. LİSTE SEKME -->
+            <div id="liste" class="tab-content">
+                <div class="list-filters">
+                    <button class="filter-btn active" data-filter="all" onclick="filterList('all', this)">Tümü</button>
+                    <button class="filter-btn" data-filter="Zor" onclick="filterList('Zor', this)">Zor</button>
+                    <button class="filter-btn" data-filter="Tekrar" onclick="filterList('Tekrar', this)">Tekrar</button>
+                    <button class="filter-btn" data-filter="Öğrenildi" onclick="filterList('Öğrenildi', this)">Öğrenildi</button>
+                    <button class="filter-btn" data-filter="Yeni" onclick="filterList('Yeni', this)">Yeni</button>
+                </div>
+                <div id="list-content"></div>
+            </div>
+
+            <!-- 4. PROFIL SEKME -->
+            <div id="profil" class="tab-content">
+                <div id="login-section">
+                    <div class="profile-card">
+                        <div style="font-size: 40px; margin-bottom: 10px;">☁️</div>
+                        <h3 style="margin-bottom: 5px;">Hesabına Bağlan</h3>
+                        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px;">
+                            Telefonunla bilgisayarın arasındaki kelimeleri otomatik eşleştirmek için giriş yap.
+                        </p>
+                        <button class="google-btn" onclick="mockGoogleLogin()">Google ile Giriş Yap</button>
+                    </div>
+                </div>
+
+                <div id="profile-section" style="display: none;">
+                    <div class="profile-card">
+                        <img src="" id="userAvatar" class="profile-pic" alt="Profil">
+                        <div class="profile-name" id="userName">İsim</div>
+                        <div class="profile-email" id="userEmail">mail@adresi.com</div>
+                        <button style="background: none; border: none; color: var(--zor); font-size: 13px; font-weight: bold; cursor: pointer;" onclick="logout()">Hesaptan Çıkış Yap</button>
+                    </div>
+
+                    <!-- BİLDİRİM VE SES AYAR KUTUSU -->
+                    <div class="sync-info-box" style="border-color: var(--tekrar);">
+                        <strong style="color: var(--tekrar);">🔔 Tekrar Bildirimleri (2 Dakika)</strong>
+                        Telefon kapalıyken bile "Tekrar" listenden bildirim atması için başlatın.
+                        <button class="profile-action-btn btn-notify" id="notify-btn" onclick="requestBackgroundNotifications()" style="margin-top: 10px; margin-bottom: 0;">
+                            🔔 Bildirimleri Başlat
+                        </button>
+                        
+                        <!-- Sesli Okuma Toggle Butonu -->
+                        <div class="voice-setting-row">
+                            <span style="font-size: 13px; font-weight: 600; color: var(--text-main);">🔊 Bildirimi Sesli Oku</span>
+                            <label class="switch">
+                                <input type="checkbox" id="voiceToggle" onchange="toggleVoiceSetting()">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="sync-info-box">
+                        <strong>☁️ Eşleştirme Aktif</strong>
+                        <div class="sync-force-btns">
+                            <button onclick="forcePull()">⬇️ Veriyi Çek</button>
+                            <button onclick="forcePush()">⬆️ Veriyi İt</button>
+                        </div>
+                    </div>
+
+                    <button class="profile-action-btn green" onclick="exportToExcel()">
+                        <span style="font-size: 20px;">📥</span> Tüm Listeyi İndir (CSV)
+                    </button>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- PWA & BİLDİRİM YÖNETİCİSİ SCRIPTİ (v3 - Timestamp Tabanlı) -->
+    <script>
+        // ==============================================================
+        //  TEMEL SORUN VE ÇÖZÜM:
+        //
+        //  Sorun 1 — Arka planda durma:
+        //    Mobil tarayıcı setInterval'ı dondurur. Geri gelince
+        //    biriken tüm tick'ler aynı anda patlar → sürü bildirimi.
+        //
+        //  Sorun 2 — Burst (toplu bildirim):
+        //    Aralık sayısı değil, mutlak zaman (timestamp) takip edilmeli.
+        //
+        //  ÇÖZÜM MİMARİSİ:
+        //    • localStorage'da "nextAt" (sonraki bildirimin unix zamanı) sakla.
+        //    • Her 5 saniyede bir "tick" timer'ı: Date.now() >= nextAt mı? kontrol et.
+        //      → Evet ise: bildirim gönder, nextAt = now + 2dk olarak güncelle.
+        //      → Hayır ise: bekle.
+        //    • Böylece 10 tick birikiverse bile sadece 1 bildirim gider.
+        //    • Keepalive her 10sn'de SW'yi de uyandırır (waitUntil ile aynı kontrol).
+        //    • Sayfa kapanınca SW backup timer'ı devreye girer.
+        // ==============================================================
+
+        const NOTIF_INTERVAL = 2 * 60 * 1000; // 2 dakika (ms)
+        const MIN_GAP        = 90 * 1000;      // Burst koruması: max 1 bildirim / 90sn
+
+        let isNotifying      = false;
+        let keepaliveTimer   = null;
+        let tickTimer        = null;
+        let notifyWordIdx    = 0;
+        let activeTekrarCards = [];
+        let lastShownAt      = 0; // Son bildirimin zamanı (burst koruması)
+
+        // Ses ayarını yükle
+        const voiceToggle = document.getElementById('voiceToggle');
+        voiceToggle.checked = localStorage.getItem('ducards_voice') === 'true';
+        function toggleVoiceSetting() {
+            localStorage.setItem('ducards_voice', voiceToggle.checked);
+        }
+
+        // Service Worker'ı kaydet
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js')
+                .then(reg => console.log('SW Kaydedildi:', reg))
+                .catch(err => console.log('SW Hatası:', err));
+
+            navigator.serviceWorker.addEventListener('message', event => {
+                if (event.data && event.data.type === 'SPEAK') {
+                    if (localStorage.getItem('ducards_voice') === 'true') {
+                        speakTextByString(event.data.word);
+                    }
+                }
+            });
+        }
+
+        // ---- localStorage ile state yönetimi ----
+        function saveNotifState() {
+            localStorage.setItem('ducards_notif', JSON.stringify({
+                active:      isNotifying,
+                nextAt:      parseInt(localStorage.getItem('ducards_nextAt') || '0'),
+                index:       notifyWordIdx,
+                lastShownAt: lastShownAt
+            }));
+        }
+
+        function loadNotifState() {
+            try { return JSON.parse(localStorage.getItem('ducards_notif') || 'null'); }
+            catch(e) { return null; }
+        }
+
+        // ---- Tüm timer'ları durdur ----
+        function stopAllTimers() {
+            clearInterval(keepaliveTimer);
+            clearInterval(tickTimer);
+            keepaliveTimer = null;
+            tickTimer = null;
+        }
+
+        // ---- Timer'ları başlat ----
+        function startAllTimers() {
+            stopAllTimers();
+
+            // 1) Keepalive: her 10 sn'de bir SW'yi fetch ile uyandır
+            //    SW fetch handler'ı da zamanı kontrol eder → çift güvence
+            keepaliveTimer = setInterval(async () => {
+                try { await fetch('sw-keepalive?' + Date.now()); } catch(e) {}
+            }, 10 * 1000);
+
+            // 2) Tick: her 5 sn'de bir "nextAt geçti mi?" kontrol et
+            //    setInterval sayısı değil, mutlak zaman → burst olmaz
+            tickTimer = setInterval(async () => {
+                if (!isNotifying) return;
+                const now   = Date.now();
+                const nextAt = parseInt(localStorage.getItem('ducards_nextAt') || '0');
+                const tooSoon = (now - lastShownAt) < MIN_GAP;
+                if (now >= nextAt && !tooSoon) {
+                    await sendOneNotification();
+                }
+            }, 5 * 1000);
+        }
+
+        // ---- Tek bildirim gönder ----
+        async function sendOneNotification() {
+            // Listeyi yenile (statü değişmiş olabilir)
+            activeTekrarCards = flashcards.filter(c => c.status === 'Tekrar');
+            if (activeTekrarCards.length === 0) return;
+
+            const now  = Date.now();
+            const card = activeTekrarCards[notifyWordIdx % activeTekrarCards.length];
+            notifyWordIdx++;
+            lastShownAt = now;
+
+            // nextAt'ı güncelle — sadece ileriye al, geriye asla
+            const newNextAt = now + NOTIF_INTERVAL;
+            localStorage.setItem('ducards_nextAt', newNextAt);
+            saveNotifState();
+
+            try {
+                const reg = await navigator.serviceWorker.ready;
+
+                await reg.showNotification('🔔 Kelime Tekrarı', {
+                    body:  `${card.word}  →  ${card.meaning}`,
+                    icon:  'icon-192.png',
+                    badge: 'icon-192.png',
+                    tag:   'ducards-word-current', // SABİT TAG: eski bildirimi değiştirir, biriktirmez
+                    renotify: true,
+                    requireInteraction: false,
+                    silent: false,
+                    vibrate: [200, 100, 200],
+                    data: { word: card.word, meaning: card.meaning }
+                });
+
+                // Sesli okuma
+                if (localStorage.getItem('ducards_voice') === 'true') {
+                    speakTextByString(card.word);
+                }
+
+                // SW'ye sync: SW kendi timer'ını buna göre ayarlasın
+                if (navigator.serviceWorker.controller) {
+                    navigator.serviceWorker.controller.postMessage({
+                        type:        'SYNC',
+                        cards:       activeTekrarCards,
+                        index:       notifyWordIdx,
+                        nextAt:      newNextAt,
+                        lastShownAt: now
+                    });
+                }
+
+            } catch(e) {
+                console.warn('Bildirim hatası:', e);
+            }
+        }
+
+        // ---- Görünürlük değişimi: arka plandan dönünce ----
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState !== 'visible' || !isNotifying) return;
+
+            // Geri geldik — kaçırılan bildirimleri BIRIKTIRME
+            // Sadece nextAt'ı kontrol et, geçmişte kaldıysa sıfırla
+            const now   = Date.now();
+            const nextAt = parseInt(localStorage.getItem('ducards_nextAt') || '0');
+            const tooSoon = (now - lastShownAt) < MIN_GAP;
+
+            if (nextAt < now && !tooSoon) {
+                // Zaman geçmiş ama MIN_GAP dolmuş → 1 bildirim gönder ve sıfırla
+                sendOneNotification();
+            } else if (nextAt < now) {
+                // MIN_GAP dolmamış → sadece nextAt'ı sıfırla, bildirim gönderme
+                localStorage.setItem('ducards_nextAt', now + NOTIF_INTERVAL);
+            }
+
+            // SW'ye güncel state gönder
+            activeTekrarCards = flashcards.filter(c => c.status === 'Tekrar');
+            if (navigator.serviceWorker.controller) {
+                navigator.serviceWorker.controller.postMessage({
+                    type:        'SYNC',
+                    cards:       activeTekrarCards,
+                    index:       notifyWordIdx,
+                    nextAt:      parseInt(localStorage.getItem('ducards_nextAt') || '0'),
+                    lastShownAt: lastShownAt
+                });
+            }
+        });
+
+        // ---- Ana buton ----
+        async function requestBackgroundNotifications() {
+            const btn = document.getElementById('notify-btn');
+
+            if (isNotifying) {
+                btn.innerText = "🔔 Bildirimleri Başlat";
+                btn.classList.remove('active-notify');
+                isNotifying = false;
+                stopAllTimers();
+                localStorage.removeItem('ducards_nextAt');
+                localStorage.removeItem('ducards_notif');
+                if (navigator.serviceWorker.controller) {
+                    navigator.serviceWorker.controller.postMessage({ type: 'STOP' });
+                }
+                alert("Bildirimler durduruldu.");
+                return;
+            }
+
+            activeTekrarCards = flashcards.filter(c => c.status === 'Tekrar');
+            if (activeTekrarCards.length === 0) {
+                alert("Şu an 'Tekrar' listende hiç kelime yok!\nÇalışırken kelimeleri 'Tekrar' olarak işaretleyin.");
+                return;
+            }
+
+            speakTextByString(""); // Audio Unlock
+
+            const permission = await Notification.requestPermission();
+            if (permission !== "granted") {
+                alert("Lütfen telefonunuzun ayarlarından bildirimlere İZİN VERİN.");
+                return;
+            }
+
+            if (!('serviceWorker' in navigator)) {
+                alert("Bu tarayıcı Service Worker desteklemiyor. Chrome veya Edge kullanın.");
+                return;
+            }
+
+            try {
+                const reg = await navigator.serviceWorker.ready;
+                if (!reg.active) {
+                    alert("Servis Çalışanı henüz aktif değil. Sayfayı yenileyin ve tekrar deneyin.");
+                    return;
+                }
+
+                // State sıfırla
+                notifyWordIdx = 0;
+                lastShownAt   = 0;
+                const firstNextAt = Date.now() + NOTIF_INTERVAL;
+                localStorage.setItem('ducards_nextAt', firstNextAt);
+
+                // SW'ye START gönder
+                reg.active.postMessage({
+                    type:   'START',
+                    cards:  activeTekrarCards,
+                    index:  0,
+                    nextAt: firstNextAt
+                });
+
+                btn.innerText = "🔕 Bildirimleri Durdur";
+                btn.classList.add('active-notify');
+                isNotifying = true;
+
+                startAllTimers();
+                saveNotifState();
+
+                await reg.showNotification("✅ Kelime Tekrarı Başladı!", {
+                    body:  `${activeTekrarCards.length} kelime hazır. İlk bildirim 2 dakika sonra.`,
+                    icon:  "icon-192.png",
+                    badge: "icon-192.png",
+                    tag:   "ducards-start",
+                    renotify: true
+                });
+
+            } catch(err) {
+                alert("Servis Çalışanı başlatılamadı: " + err.message);
+            }
+        }
+    </script>
+
+    <!-- MEVCUT KODLAR (Veritabanı, Bulut, Çalışma Modu vs.) -->
+    <script>
+        let flashcards = JSON.parse(localStorage.getItem('my_ducards_v2')) ||[];
+        let userProfile = JSON.parse(localStorage.getItem('my_ducards_user'));
+        let currentCardIndex = -1; let studyList =[]; let historyStack =[]; 
+        let currentWordExamples =[]; let exampleIndex = 0; let currentListFilter = 'all';
+        let mqttClient = null;
+
+        window.onload = () => { checkUserLogin(); if (userProfile) initCloudSync(); };
+
+        function speakText(type, event) {
+            event.stopPropagation(); 
+            let text = type === 'word' ? document.getElementById('card-word').innerText : document.getElementById('card-exampleEn').innerText;
+            speakTextByString(text);
+        }
+        
+        function speakTextByString(text) {
+            if(!text || !('speechSynthesis' in window)) return;
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text); utterance.lang = 'en-US'; utterance.rate = 0.9; window.speechSynthesis.speak(utterance);
+        }
+
+        function initCloudSync() {
+            if (!userProfile || !userProfile.email) return;
+            const cloudStatus = document.getElementById('cloud-status'); cloudStatus.style.display = 'flex'; cloudStatus.innerHTML = '☁️ Bağlanıyor...'; cloudStatus.classList.remove('online');
+            if (mqttClient) mqttClient.end();
+            mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+            const safeEmail = btoa(encodeURIComponent(userProfile.email)).replace(/[^a-zA-Z0-9]/g, '');
+            const topic = `ducards_app_sync_v2/${safeEmail}`;
+            mqttClient.on('connect', () => { cloudStatus.innerHTML = '🟢 Çevrimiçi'; cloudStatus.classList.add('online'); mqttClient.subscribe(topic); });
+            mqttClient.on('message', (t, message) => {
+                if (t === topic) {
+                    try {
+                        const data = JSON.parse(message.toString()); const localLastUpdated = parseInt(localStorage.getItem('ducards_last_updated') || '0');
+                        if (data.lastUpdated > localLastUpdated) {
+                            flashcards = data.cards; localStorage.setItem('my_ducards_v2', JSON.stringify(flashcards)); localStorage.setItem('ducards_last_updated', data.lastUpdated);
+                            if(document.getElementById('liste').classList.contains('active')) renderList();
+                            cloudStatus.innerHTML = '🔄 Eşitlendi'; setTimeout(() => { cloudStatus.innerHTML = '🟢 Çevrimiçi'; }, 3000);
+                        }
+                    } catch(e) {}
+                }
+            });
+        }
+
+        function publishSync() {
+            if (!mqttClient || !userProfile) return;
+            const now = Date.now(); localStorage.setItem('ducards_last_updated', now); 
+            const safeEmail = btoa(encodeURIComponent(userProfile.email)).replace(/[^a-zA-Z0-9]/g, '');
+            const topic = `ducards_app_sync_v2/${safeEmail}`;
+            mqttClient.publish(topic, JSON.stringify({ lastUpdated: now, cards: flashcards }), { retain: true, qos: 1 });
+        }
+
+        function saveToStorage() { localStorage.setItem('my_ducards_v2', JSON.stringify(flashcards)); publishSync(); }
+        function forcePull() { if(!mqttClient) return; const safeEmail = btoa(encodeURIComponent(userProfile.email)).replace(/[^a-zA-Z0-9]/g, ''); mqttClient.unsubscribe(`ducards_app_sync_v2/${safeEmail}`, () => { mqttClient.subscribe(`ducards_app_sync_v2/${safeEmail}`); alert("Çekiliyor..."); }); }
+        function forcePush() { publishSync(); alert("İtildi!"); }
+
+        function checkUserLogin() {
+            if(userProfile) {
+                document.getElementById('login-section').style.display = 'none'; document.getElementById('profile-section').style.display = 'block';
+                document.getElementById('userName').innerText = userProfile.name; document.getElementById('userEmail').innerText = userProfile.email;
+                document.getElementById('userAvatar').src = userProfile.picture; document.getElementById('cloud-status').style.display = 'flex';
+            } else { document.getElementById('login-section').style.display = 'block'; document.getElementById('profile-section').style.display = 'none'; document.getElementById('cloud-status').style.display = 'none'; }
+        }
+
+        function mockGoogleLogin() {
+            const email = prompt("Eşleştirme ve Yedekleme için mail adresini gir:");
+            if(email && email.includes('@')) {
+                const name = email.split('@')[0].split(/[._]/).map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
+                userProfile = { name: name, email: email.toLowerCase().trim(), picture: `https://ui-avatars.com/api/?name=${name}&background=6366f1&color=fff&size=128&rounded=true` };
+                localStorage.setItem('my_ducards_user', JSON.stringify(userProfile)); checkUserLogin(); initCloudSync(); if(flashcards.length > 0) publishSync();
+            } else if (email) alert("Geçerli bir mail adresi girmelisin.");
+        }
+        function logout() { if(confirm("Emin misiniz?")) { userProfile = null; localStorage.removeItem('my_ducards_user'); if(mqttClient) mqttClient.end(); checkUserLogin(); } }
+        function sendListToEmail() {
+            if(flashcards.length === 0) return;
+            let text = `Merhaba ${userProfile.name},\n\n`;
+            flashcards.forEach(c => { text += `• ${c.word.toUpperCase()} = ${c.meaning}\n`; });
+            window.location.href = `mailto:${userProfile.email}?subject=Kelimelerim Yedeği&body=${encodeURIComponent(text)}`;
+        }
+
+        const headers = { 'ekle': { title: 'Kelime Ekle', desc: 'Kendi listeni oluştur.' }, 'calis': { title: 'Kartları Çalış', desc: 'Öğrenme seviyene göre antrenman yap.' }, 'liste': { title: 'Koleksiyonum', desc: 'Tüm kelimelerine göz at.' }, 'profil': { title: 'Profilim', desc: 'Bulut ayarları ve yedekleme.' } };
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active')); document.querySelectorAll('nav button').forEach(el => el.classList.remove('active'));
+            document.getElementById(tabId).classList.add('active'); document.getElementById('nav-' + tabId).classList.add('active');
+            document.getElementById('header-title').innerText = headers[tabId].title; document.getElementById('header-desc').innerText = headers[tabId].desc;
+            if(tabId === 'calis') startStudy(); if(tabId === 'liste') renderList(); if(tabId === 'profil') checkUserLogin();
+        }
+
+        async function fetchTranslation() {
+            const btn = document.getElementById('btn-translate'); const wordEn = document.getElementById('wordEn').value.trim(); const wordTr = document.getElementById('wordTr').value.trim();
+            if (!wordEn && !wordTr) return; document.getElementById('loadingText').style.display = 'block'; btn.innerText = "⏳"; btn.disabled = true;
+            try { if (wordEn && !wordTr) document.getElementById('wordTr').value = await translateAPI(wordEn, 'en|tr'); else if (wordTr && !wordEn) document.getElementById('wordEn').value = await translateAPI(wordTr, 'tr|en'); } catch (e) { } finally { document.getElementById('loadingText').style.display = 'none'; btn.innerText = "✨ Çevir"; btn.disabled = false; }
+            currentWordExamples =[]; exampleIndex = 0;
+        }
+
+        async function fetchExample() {
+            const btn = document.getElementById('btn-example'); const wordEn = document.getElementById('wordEn').value.trim();
+            if (!wordEn) return; document.getElementById('loadingText').style.display = 'block'; btn.innerText = "⏳ Bulunuyor..."; btn.disabled = true;
+            try {
+                if (currentWordExamples.length === 0) {
+                    const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${wordEn}`);
+                    if(res.ok) {
+                        const data = await res.json(); let allEx =[];
+                        for(let m of data[0].meanings) for(let d of m.definitions) if(d.example) allEx.push(d.example); 
+                        if(allEx.length > 0) {
+                            let simple = allEx.filter(s => s.split(' ').length >= 3 && s.split(' ').length <= 15 && !s.includes(';'));
+                            currentWordExamples =[...simple.sort((a, b) => a.length - b.length), ...allEx.filter(s => !simple.includes(s))]; exampleIndex = 0;
+                        }
+                    }
+                }
+                if (currentWordExamples.length > 0) {
+                    let selectedExample = currentWordExamples[exampleIndex % currentWordExamples.length];
+                    document.getElementById('prevEn').value = selectedExample; document.getElementById('prevTr').value = await translateAPI(selectedExample, 'en|tr'); exampleIndex++;
+                }
+            } catch (e) {} finally { document.getElementById('loadingText').style.display = 'none'; btn.innerText = "🔄 Başka Cümle Bul"; btn.disabled = false; }
+        }
+
+        async function translateAPI(text, langpair) { const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${langpair}`); const data = await res.json(); return data.responseData.translatedText; }
+
+        function addWord() {
+            const wordEn = document.getElementById('wordEn').value.trim(); const wordTr = document.getElementById('wordTr').value.trim();
+            if(!wordEn || !wordTr) return;
+            flashcards.unshift({ id: Date.now(), word: wordEn, meaning: wordTr, example: document.getElementById('prevEn').value.trim(), exampleTr: document.getElementById('prevTr').value.trim(), status: 'Yeni' });
+            saveToStorage(); document.getElementById('wordEn').value = ''; document.getElementById('wordTr').value = ''; document.getElementById('prevEn').value = ''; document.getElementById('prevTr').value = '';
+            currentWordExamples =[]; exampleIndex = 0; const msg = document.getElementById('add-status'); msg.style.display = 'block'; setTimeout(() => msg.style.display = 'none', 3000);
+        }
+
+        function startStudy() {
+            historyStack =[]; updateBackButtonVisibility(); const filter = document.getElementById('studyFilter').value;
+            studyList = filter === 'mix' ? flashcards.filter(c => c.status !== 'Öğrenildi') : (filter === 'all' ?[...flashcards] : flashcards.filter(c => c.status === filter));
+            studyList.sort(() => Math.random() - 0.5); 
+            if(studyList.length === 0) { document.getElementById('study-area').style.display = 'none'; document.getElementById('action-buttons').style.display = 'none'; document.getElementById('no-cards').style.display = 'block'; } 
+            else { document.getElementById('study-area').style.display = 'flex'; document.getElementById('no-cards').style.display = 'none'; currentCardIndex = 0; showCard(); }
+        }
+
+        function showCard() {
+            if(currentCardIndex >= studyList.length) { startStudy(); return; }
+            const card = studyList[currentCardIndex]; document.getElementById('card-word').innerText = card.word; document.getElementById('card-meaning').innerText = card.meaning;
+            const exBox = document.getElementById('example-box-el');
+            if (card.example) { exBox.style.display = 'block'; document.getElementById('card-exampleEn').innerText = card.example; document.getElementById('card-exampleTr').innerText = card.exampleTr; } 
+            else { exBox.style.display = 'none'; }
+            document.getElementById('card-hint').style.display = 'block'; document.getElementById('card-details').classList.remove('show'); document.getElementById('action-buttons').classList.remove('show');
+        }
+
+        function flipCard(event) { if(event && event.target.tagName === 'BUTTON') return; document.getElementById('card-hint').style.display = 'none'; document.getElementById('card-details').classList.add('show'); document.getElementById('action-buttons').classList.add('show'); }
+
+        function markCard(status, event) {
+            if(event) event.stopPropagation(); const currentCard = studyList[currentCardIndex]; const realIdx = flashcards.findIndex(c => c.id === currentCard.id);
+            if(realIdx > -1) { historyStack.push({ cardIndex: currentCardIndex, realDbIndex: realIdx, oldStatus: flashcards[realIdx].status }); flashcards[realIdx].status = status; saveToStorage(); }
+            currentCardIndex++; updateBackButtonVisibility(); showCard();
+        }
+
+        function goBackToPreviousCard() {
+            if(historyStack.length === 0) return; const lastAction = historyStack.pop();
+            flashcards[lastAction.realDbIndex].status = lastAction.oldStatus; saveToStorage(); currentCardIndex = lastAction.cardIndex; updateBackButtonVisibility(); showCard();
+        }
+
+        function updateBackButtonVisibility() { const backBtn = document.getElementById('btn-back'); if (historyStack.length > 0) backBtn.classList.add('show'); else backBtn.classList.remove('show'); }
+
+        function filterList(filterType, btnElement) { document.querySelectorAll('.filter-btn').forEach(btn => btn.classList.remove('active')); btnElement.classList.add('active'); currentListFilter = filterType; renderList(); }
+
+        function renderList() {
+            const listDiv = document.getElementById('list-content'); listDiv.innerHTML = '';
+            let filteredCards = currentListFilter !== 'all' ? flashcards.filter(c => c.status === currentListFilter) : flashcards;
+            if(filteredCards.length === 0) { listDiv.innerHTML = `<div class="empty-state">Bu listede kelime bulunamadı.</div>`; return; }
+            filteredCards.forEach(card => {
+                const item = document.createElement('div'); item.className = 'list-item';
+                let badgeClass = card.status === 'Zor' ? 'badge-zor' : (card.status === 'Tekrar' ? 'badge-tekrar' : (card.status === 'Öğrenildi' ? 'badge-ogrenildi' : 'badge-yeni'));
+                item.innerHTML = `<div class="list-info"><strong>${card.word}</strong><span>${card.meaning}</span></div><span class="badge ${badgeClass}">${card.status}</span>`; listDiv.appendChild(item);
+            });
+        }
+    </script>
+</body>
+</html>
